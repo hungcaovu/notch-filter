@@ -1,0 +1,15 @@
+# JUCE / build artifacts
+Builds/
+build/
+**/build/
+*.a
+*.o
+*.dylib
+*.so
+*.dll
+*.exe
+*.app
+*.xcworkspace
+*.xcodeproj/project.xcworkspace/
+DerivedData/
+.DS_Store
