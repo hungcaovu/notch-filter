@@ -83,6 +83,10 @@ private:
   // ---- Enable/Disable filter button ----
   juce::ToggleButton enableButton{"Enable"};
 
+  // ---- Capture button for debugging ----
+  juce::TextButton captureButton{"CAPTURE"};
+  void captureSpectrum();
+
   // ---- Sine wave generator controls ----
   juce::Slider sineFreqKnob;
   juce::Slider sineAmplitudeKnob;
@@ -94,6 +98,30 @@ private:
   juce::Slider hpfFreqKnob;
   juce::Label  hpfFreqLabel;
   juce::ToggleButton hpfEnableButton{"HPF"};
+
+  // ---- Howling suppression toggle ----
+  juce::ToggleButton howlSuppressButton{"Suppress"};
+
+  // ---- WebRTC NS toggle ----
+  juce::ToggleButton webrtcDenoiseButton{"WebRTC NS"};
+
+  // ---- RNNoise toggle ----
+  juce::ToggleButton rnnoiseButton{"RNNoise"};
+
+  // ---- Feedback Suppressor controls ----
+  juce::ToggleButton freqShiftEnableButton{"Freq Shift"};
+  juce::Slider       freqShiftKnob;
+  juce::Label        freqShiftLabel;
+  juce::ToggleButton afcEnableButton{"AFC"};
+  juce::Slider       afcStepKnob;
+  juce::Label        afcStepLabel;
+  // AGC
+  juce::ToggleButton agcEnableButton{"AGC"};
+  juce::Slider       agcThreshKnob;
+  juce::Label        agcThreshLabel;
+  juce::Slider       agcTargetKnob;
+  juce::Label        agcTargetLabel;
+  juce::Label        feedbackStatusLabel;
 
   // ---- Labels ----
   juce::Label freqLabel;
@@ -140,6 +168,18 @@ private:
   std::unique_ptr<ComboAttachment> filterModeAttach;
   std::unique_ptr<SliderAttachment> hpfFreqAttach;
   std::unique_ptr<ButtonAttachment> hpfEnableAttach;
+  std::unique_ptr<ButtonAttachment> howlSuppressAttach;
+  std::unique_ptr<ButtonAttachment> webrtcDenoiseAttach;
+  std::unique_ptr<ButtonAttachment> rnnoiseAttach;
+
+  // Feedback suppressor attachments
+  std::unique_ptr<ButtonAttachment> freqShiftEnableAttach;
+  std::unique_ptr<SliderAttachment> freqShiftAttach;
+  std::unique_ptr<ButtonAttachment> afcEnableAttach;
+  std::unique_ptr<SliderAttachment> afcStepAttach;
+  std::unique_ptr<ButtonAttachment> agcEnableAttach;
+  std::unique_ptr<SliderAttachment> agcThreshAttach;
+  std::unique_ptr<SliderAttachment> agcTargetAttach;
 
   //==============================================================================
   void setupKnob(juce::Slider &knob, const juce::String &tooltip);

@@ -6,6 +6,8 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include <chrono>
+#include <ctime>
 
 //==============================================================================
 // Colour palette
@@ -82,7 +84,7 @@ public:
 NotchFilterAudioProcessorEditor::NotchFilterAudioProcessorEditor(
     NotchFilterAudioProcessor &p)
     : AudioProcessorEditor(&p), audioProcessor(p) {
-  setSize(700, 870); // Extra row for HPF controls + spectrum display + peaks text box
+  setSize(1500, 970);
 
   lnf = std::make_unique<NotchLookAndFeel>();
   setLookAndFeel(lnf.get());
@@ -201,6 +203,12 @@ NotchFilterAudioProcessorEditor::NotchFilterAudioProcessorEditor(
   sineEnableButton.setButtonText("Sine");
   sineEnableButton.setColour(juce::ToggleButton::textColourId, Col::highlight);
 
+  // Capture button
+  addAndMakeVisible(captureButton);
+  captureButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a6e3f));
+  captureButton.setColour(juce::TextButton::textColourOffId, Col::text);
+  captureButton.onClick = [this] { captureSpectrum(); };
+
   // APVTS attachments
   freqAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "freq",
                                                   freqKnob);
@@ -230,6 +238,49 @@ NotchFilterAudioProcessorEditor::NotchFilterAudioProcessorEditor(
   hpfFreqAttach   = std::make_unique<SliderAttachment>(audioProcessor.apvts, "hpfFreq",   hpfFreqKnob);
   hpfEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "hpfEnable", hpfEnableButton);
 
+  addAndMakeVisible(howlSuppressButton);
+  howlSuppressButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffffaa00));
+  howlSuppressAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "howlSuppress", howlSuppressButton);
+
+  addAndMakeVisible(webrtcDenoiseButton);
+  webrtcDenoiseButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xff44ccff));
+  webrtcDenoiseAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "webrtcDenoise", webrtcDenoiseButton);
+
+  addAndMakeVisible(rnnoiseButton);
+  rnnoiseButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xff88ff44));
+  rnnoiseAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "rnnoiseEnable", rnnoiseButton);
+
+  // ── Feedback Suppressor ───────────────────────────────────────
+  addAndMakeVisible(freqShiftEnableButton);
+  freqShiftEnableButton.setColour(juce::ToggleButton::textColourId, Col::highlight);
+  setupKnob(freqShiftKnob, "Frequency shift (Hz)");
+  setupLabel(freqShiftLabel, "SHIFT Hz", freqShiftKnob);
+  freqShiftEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "freqShiftEnable", freqShiftEnableButton);
+  freqShiftAttach       = std::make_unique<SliderAttachment>(audioProcessor.apvts, "freqShiftHz",     freqShiftKnob);
+
+  addAndMakeVisible(afcEnableButton);
+  afcEnableButton.setColour(juce::ToggleButton::textColourId, Col::highlight);
+  setupKnob(afcStepKnob, "AFC step size");
+  setupLabel(afcStepLabel, "AFC mu", afcStepKnob);
+  afcEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "afcEnable",   afcEnableButton);
+  afcStepAttach   = std::make_unique<SliderAttachment>(audioProcessor.apvts, "afcStepSize", afcStepKnob);
+
+  // AGC
+  addAndMakeVisible(agcEnableButton);
+  agcEnableButton.setColour(juce::ToggleButton::textColourId, juce::Colour(0xffffcc00));
+  setupKnob(agcThreshKnob, "Rise threshold dB/100ms");
+  setupLabel(agcThreshLabel, "AGC Thr", agcThreshKnob);
+  setupKnob(agcTargetKnob, "Target gain (dB)");
+  setupLabel(agcTargetLabel, "AGC Tgt", agcTargetKnob);
+  agcEnableAttach = std::make_unique<ButtonAttachment>(audioProcessor.apvts, "agcEnable",    agcEnableButton);
+  agcThreshAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "agcThreshDb",  agcThreshKnob);
+  agcTargetAttach = std::make_unique<SliderAttachment>(audioProcessor.apvts, "agcTargetDb",  agcTargetKnob);
+
+  feedbackStatusLabel.setColour(juce::Label::textColourId, Col::subtext);
+  feedbackStatusLabel.setJustificationType(juce::Justification::centredLeft);
+  feedbackStatusLabel.setText("", juce::dontSendNotification);
+  addAndMakeVisible(feedbackStatusLabel);
+
   restoreSpectrumGuiState();
 }
 
@@ -243,6 +294,20 @@ NotchFilterAudioProcessorEditor::~NotchFilterAudioProcessorEditor() {
 
 //==============================================================================
 void NotchFilterAudioProcessorEditor::timerCallback() {
+  // Feedback suppressor status
+  {
+    const auto info = audioProcessor.getFeedbackSuppressorInfo();
+    juce::String s;
+    if (info.freqShiftEnabled)
+      s += "FS:" + juce::String(info.freqShiftHz, 1) + "Hz  ";
+    if (info.afcEnabled)
+      s += "AFC W:" + juce::String((float)info.afcMisalignL, 1) + "dB  ";
+    if (info.agcEnabled)
+      s += juce::String(info.agcActive ? "AGC ACTIVE " : "AGC ready ")
+        + juce::String(info.agcGainDb, 1) + "dB";
+    feedbackStatusLabel.setText(s, juce::dontSendNotification);
+  }
+
   // Depth label is always dB now
   if (depthLabel.getText() != "CUT dB")
     depthLabel.setText("CUT dB", juce::dontSendNotification);
@@ -265,19 +330,29 @@ void NotchFilterAudioProcessorEditor::timerCallback() {
   int validCount = 0;
 
   // Helper: format one peak as a single line
-  // [HU!] 1234.5Hz  P2A:8.5✓  Gr:1.23✓  Sh:3.4✓  Sv:0.75
-  // [---]  567.8Hz  P2A:3.2✗(5.0)  Gr:1.15✓  Sh:1.8✗(2.0)
-  auto formatPeakLine = [](const char* tag, float fHz, float p2a, float grow, float sharp,
+  // [HU!] 1234.5Hz  Coarse:1.2dB  Smooth:11.5dB  BW:80Hz  Q:15.0  Frames:5/4
+  // [---]  567.8Hz  Coarse:0.9dB  Smooth:6.2dB   BW:120Hz Q:8.0   Frames:2/4
+  auto formatPeakLine = [](const char* tag, float fHz, float smoothProm, float coarseProm, float bwHz,
                             float reqP2A, float reqGrow, float reqSharp,
                             bool passP, bool passG, bool passS, float sev,
-                            int envGrow, int histSize) -> juce::String {
-    // p2a = Power in dB
-    // grow = Prominence dB (power - envelope)
-    // sharp = Prominence dB (reused)
+                            int envGrow, int histSize, float envDb) -> juce::String {
+    // smoothProm = peak.peakToAvg = power - smoothEnvelope (howling depth signal)
+    // coarseProm = power - coarseEnvelope (local sharpness)
+    // bwHz       = peak.sharpRatio = estimated peak bandwidth in Hz
+    // envDb      = coarse envelope at this bin (dB)
+    const float powerDb = envDb + coarseProm;  // power = coarseEnv + coarseProm
+    const float binRes = 32.6f;  // Hz/bin (300-12000Hz, 360 bins)
+    const float sigmaB = (bwHz > 0.0f) ? std::max(0.0f, (bwHz / binRes - 1.0f) / 2.0f) : 0.0f;
+    const float Q = (bwHz > 0.0f) ? std::max(2.0f, std::min(20.0f, fHz / bwHz)) : 0.0f;
+
     juce::String line = juce::String(tag) + "  " + juce::String(fHz, 1).paddedRight(' ', 8) + "Hz"
-        + "  P2A:" + juce::String(p2a, 1) + "dB"
-        + "  Prom:" + juce::String(grow, 2) + "dB"
-        + "  Power:" + juce::String(sharp, 1) + "dB";
+        + "  Env:" + juce::String(envDb, 1) + "dB"
+        + "  Power:" + juce::String(powerDb, 1) + "dB"
+        + "  Coarse:" + juce::String(coarseProm, 2) + "dB"
+        + "  Smooth:" + juce::String(smoothProm, 2) + "dB"
+        + "  σ:" + juce::String(sigmaB, 2) + "bin"
+        + "  BW:" + juce::String(bwHz, 0) + "Hz"
+        + "  Q:" + juce::String(Q, 1);
 
     // Frame confirm count
     if (envGrow > 0)
@@ -294,17 +369,23 @@ void NotchFilterAudioProcessorEditor::timerCallback() {
 
   // Header with avgP info
   peaksText += "AvgP: " + juce::String(avgPowerDb, 1) + " dB\n";
-  peaksText += "[TAG]  Freq        P2A         Prom(dB)    Power(dB)   Frames  Stability\n";
-  peaksText += "-----------------------------------------------------------------------\n";
+  peaksText += "[TAG]  Freq      Env(dB)  Power(dB)  Coarse(dB)  Smooth(dB)  BW(Hz)  Q   Frames\n";
+  peaksText += "----------------------------------------------------------------------------------\n";
+  const auto& envVec       = detector.getEnvelope();
+  const auto& smoothEnvVec = detector.getSmoothEnvelope();
   for (const auto& peak : peaksInfo.peaks) {
     if (!peak.valid) continue;
     validCount++;
     const float reqP = detector.getAdaptivePeakToAvgGate(peak.fHz);
     const float reqG = detector.getAdaptiveGrowthGate(peak.fHz);
     const float reqS = detector.getAdaptiveSharpGate(peak.fHz);
-    peaksText += formatPeakLine("[HU!]", peak.fHz, peak.peakToAvg, peak.growth, peak.sharpRatio,
+    const float peakEnvDb    = (peak.idx >= 0 && peak.idx < (int)envVec.size())       ? envVec[(size_t)peak.idx]       : detector.getAnalyzer().getNoiseFloorDb();
+    const float smoothEnvDb  = (peak.idx >= 0 && peak.idx < (int)smoothEnvVec.size()) ? smoothEnvVec[(size_t)peak.idx] : peakEnvDb;
+    const float coarseProm   = std::max(0.0f, peak.P - peakEnvDb);
+    const float smoothProm   = std::max(0.0f, peak.P - smoothEnvDb);
+    peaksText += formatPeakLine("[HU!]", peak.fHz, smoothProm, coarseProm, peak.sharpRatio,
                                 reqP, reqG, reqS, true, true, true, peak.severity,
-                                peak.envelopeGrowthCount, histSz);
+                                peak.envelopeGrowthCount, histSz, peakEnvDb);
   }
 
   // --- Candidate peaks from analyzer (filtered) ---
@@ -339,10 +420,14 @@ void NotchFilterAudioProcessorEditor::timerCallback() {
     // Get frame confirmation count for this bin from detector
     int frameCountForBin = detector.getFrameConfirmCount(idx);
 
-    peaksText += formatPeakLine("[---]", a.freqHz, a.peakToAvg, a.growth, a.sharpRatio,
+    const float candEnvDb      = (idx >= 0 && idx < (int)envVec.size())       ? envVec[(size_t)idx]       : detector.getAnalyzer().getNoiseFloorDb();
+    const float candSmoothEnvDb = (idx >= 0 && idx < (int)smoothEnvVec.size()) ? smoothEnvVec[(size_t)idx] : candEnvDb;
+    const float coarseCandProm  = std::max(0.0f, a.power - candEnvDb);
+    const float smoothCandProm  = std::max(0.0f, a.power - candSmoothEnvDb);
+    peaksText += formatPeakLine("[---]", a.freqHz, smoothCandProm, coarseCandProm, a.sharpRatio,
                                 a.reqPeakGate, a.reqGrowthGate, a.reqSharpGate,
                                 a.passesPeakGate, a.passesGrowthGate, a.passesSharpGate, -1.0f,
-                                frameCountForBin, 5);  // Show actual frame count out of 5 max
+                                frameCountForBin, 5, candEnvDb);
   }
 
   if (validCount == 0 && shown == 0)
@@ -381,17 +466,26 @@ void NotchFilterAudioProcessorEditor::timerCallback() {
     const float avgDb = 10.0f * std::log10(avgP + 1e-12f);
     const int   histSz = detector.getHistorySize();
 
+    const auto& logEnvVec       = detector.getEnvelope();
+    const auto& logSmoothEnvVec = detector.getSmoothEnvelope();
     juce::String entry = "[" + ts + "] avg=" + juce::String(avgDb, 1) + "dB\n";
     for (const auto& peak : peaksInfo.peaks) {
       if (!peak.valid) continue;
-      const float peakDb = 10.0f * std::log10(peak.P + 1e-12f);
+      const float logEnvDb    = (peak.idx >= 0 && peak.idx < (int)logEnvVec.size())       ? logEnvVec[(size_t)peak.idx]       : -90.0f;
+      const float logSmEnvDb  = (peak.idx >= 0 && peak.idx < (int)logSmoothEnvVec.size()) ? logSmoothEnvVec[(size_t)peak.idx] : logEnvDb;
+      const float logCoarse   = std::max(0.0f, peak.P - logEnvDb);
+      const float logSmooth   = std::max(0.0f, peak.P - logSmEnvDb);
+      const float bwHz        = peak.sharpRatio;
+      const float Q           = (bwHz > 0.0f) ? std::max(2.0f, std::min(30.0f, peak.fHz / bwHz)) : 0.0f;
       entry += "  " + juce::String(peak.fHz, 1) + "Hz"
-             + "  P:"   + juce::String(peakDb, 1) + "dB"
-             + "  P2A:" + juce::String(peak.peakToAvg, 1)
-             + "  Gr:"  + juce::String(peak.growth, 2)
-             + "  Sh:"  + juce::String(peak.sharpRatio, 1)
-             + "  Env:" + juce::String(peak.envelopeGrowthCount) + "/" + juce::String(histSz - 1)
-             + "  Sv:"  + juce::String(peak.severity, 2)
+             + "  P:"      + juce::String(peak.P, 1) + "dB"
+             + "  Env:"    + juce::String(logEnvDb, 1) + "dB"
+             + "  Coarse:" + juce::String(logCoarse, 2) + "dB"
+             + "  Smooth:" + juce::String(logSmooth, 2) + "dB"
+             + "  BW:"     + juce::String(bwHz, 0) + "Hz"
+             + "  Q:"      + juce::String(Q, 1)
+             + "  Frames:" + juce::String(peak.envelopeGrowthCount) + "/" + juce::String(histSz)
+             + "  Sv:"     + juce::String(peak.severity, 2)
              + "\n";
     }
     entry += "\n";
@@ -468,71 +562,94 @@ void NotchFilterAudioProcessorEditor::paint(juce::Graphics &g) {
 
 void NotchFilterAudioProcessorEditor::resized() {
   // =============================================
-  // Layout: [FREQ] [Q] [DEPTH] | [GAIN] [MIX]
-  //                            | [BYPASS]
-  //         [Spectrum Display Component]
+  // Layout (1500 x 870):
+  //  [title bar 40px]
+  //  [FREQ][Q][DEPTH][GAIN] | [SineFreq][SineAmp] | [HPFFreq] | [CAPTURE]  ← 1 row ~183px
+  //  [=========== Spectrum Display (full width, 300px) ===========]
+  //  [=== Peaks display (halfW) ===][=== Howling log (halfW) ===]  ← remaining
   // =============================================
 
-  const int top = 55; // leave room for label above knob
-  const int knobW = 100;
-  const int knobH = 100;
+  const int titleH = 40;
   const int labelH = 18;
-  const int padding = 8;
+  const int knobW  = 120;
+  const int knobH  = 110;
+  const int gap    = 20;
 
-  // Filter mode combo — centered in title bar between "NgheRo Audio" and "NOTCH FILTER"
-  const int leftStart = 10;
-  const int comboW = 120;
-  const int comboH = 24;
-  const int comboX = (getWidth() - comboW) / 2;
-  const int comboY = (40 - comboH) / 2;   // vertically centred in 40px title bar
-  filterModeLabel.setBounds(comboX, comboY - 2, comboW, 14); // hidden/unused but keep valid
-  filterModeCombo.setBounds(comboX, comboY, comboW, comboH);
+  const int knobY = titleH + labelH;         // 58 — knobs start here (label sits above)
+  const int btnY  = knobY + knobH + 8;       // 176 — toggle/enable buttons
 
-  // Left section – filter params: FREQ, Q, DEPTH, GAIN
-  // step = knobW + padding = 108
-  freqKnob.setBounds  (leftStart,                          top + labelH, knobW, knobH);
-  qKnob.setBounds     (leftStart +     (knobW + padding),  top + labelH, knobW, knobH);
-  depthKnob.setBounds (leftStart + 2 * (knobW + padding),  top + labelH, knobW, knobH);
-  gainKnob.setBounds  (leftStart + 3 * (knobW + padding),  top + labelH, knobW, knobH);
-  // Enable button below GAIN
-  enableButton.setBounds(leftStart + 3 * (knobW + padding), top + labelH + knobH + 12, knobW, 28);
+  // Row 2: feedback suppressor controls (below existing button row)
+  const int row2LabelY = btnY + 32 + 8;      // 216
+  const int row2KnobY  = row2LabelY + labelH; // 234
+  const int row2BtnY   = row2KnobY + knobH + 8; // 352
 
-  // Right section – sine generator: SINE FREQ, SINE AMP
-  // left group ends at leftStart + 4*(knobW+padding) - padding = 10+432-8=434, gap=20 → sineStart=454
-  const int sineStart = leftStart + 4 * (knobW + padding) + 20;
-  sineFreqKnob.setBounds     (sineStart,                   top + labelH, knobW, knobH);
-  sineAmplitudeKnob.setBounds(sineStart + (knobW+padding), top + labelH, knobW, knobH);
-  // Sine enable below SINE AMP
-  sineEnableButton.setBounds (sineStart + (knobW+padding), top + labelH + knobH + 12, knobW, 28);
+  const int spectrumY = row2BtnY + 32 + 8;   // 392 — spectrum below row 2
 
-  // HPF row — below the main notch section (enable button ends at top+labelH+knobH+12+28 = 213)
-  const int hpfRowTop = top + labelH + knobH + 48; // 48 = 12(gap) + 28(enableBtn) + 8(sep)
-  hpfFreqKnob.setBounds  (leftStart, hpfRowTop + labelH, knobW, knobH);
-  hpfEnableButton.setBounds(leftStart + knobW + padding, hpfRowTop + labelH + (knobH - 28) / 2, 80, 28);
+  // Filter mode combo — centered in title bar
+  const int comboW = 120, comboH = 24;
+  filterModeLabel.setBounds((getWidth()-comboW)/2, 2, comboW, 14);
+  filterModeCombo.setBounds((getWidth()-comboW)/2, (titleH-comboH)/2, comboW, comboH);
 
-  // Spectrum display component - place below HPF row
-  const int spectrumY = hpfRowTop + labelH + knobH + 16;
-  const int spectrumHeight = 300; // Fixed height for chart
+  // ── Filter group: FREQ · Q · DEPTH · GAIN ────────────────────────
+  const int lx = 20;
+  freqKnob .setBounds(lx,                knobY, knobW, knobH);
+  qKnob    .setBounds(lx+  (knobW+gap),  knobY, knobW, knobH);
+  depthKnob.setBounds(lx+2*(knobW+gap),  knobY, knobW, knobH);
+  gainKnob .setBounds(lx+3*(knobW+gap),  knobY, knobW, knobH);
+  enableButton.setBounds(lx+3*(knobW+gap), btnY, knobW, 28);
+
+  // ── Sine group: SineFreq · SineAmp ───────────────────────────────
+  const int sx = lx + 4*(knobW+gap) + 30;   // ~610
+  sineFreqKnob     .setBounds(sx,           knobY, knobW, knobH);
+  sineAmplitudeKnob.setBounds(sx+(knobW+gap),knobY, knobW, knobH);
+  sineEnableButton .setBounds(sx+(knobW+gap), btnY, knobW, 28);
+
+  // ── HPF group: HPFFreq · HPF enable ──────────────────────────────
+  const int hx = sx + 2*(knobW+gap) + 30;   // ~890
+  hpfFreqKnob    .setBounds(hx,             knobY, knobW, knobH);
+  hpfEnableButton.setBounds(hx+(knobW+gap), btnY,  80,    28);
+
+  // ── CAPTURE button — right of HPF, vertically centred in knob row ─
+  const int cx = hx + 2*(knobW+gap) + 20;   // ~1170
+  captureButton.setBounds(cx, knobY + (knobH - 40) / 2, 140, 40);
+  howlSuppressButton.setBounds(cx, btnY, 100, 28);
+  webrtcDenoiseButton.setBounds(cx + 105, btnY, 100, 28);
+  rnnoiseButton.setBounds(cx + 210, btnY, 90, 28);
+
+  // ── Feedback Suppressor: hàng 2 ─────────────────────────────
+  // [Freq Shift] [AFC mu] [AGC Thresh] [AGC Target]  [status label...]
+  freqShiftKnob        .setBounds(lx,                 row2KnobY, knobW, knobH);
+  freqShiftEnableButton.setBounds(lx,                 row2BtnY,  knobW, 28);
+
+  afcStepKnob    .setBounds(lx +   (knobW+gap),       row2KnobY, knobW, knobH);
+  afcEnableButton.setBounds(lx +   (knobW+gap),       row2BtnY,  knobW, 28);
+
+  agcThreshKnob  .setBounds(lx + 2*(knobW+gap),       row2KnobY, knobW, knobH);
+  agcTargetKnob  .setBounds(lx + 3*(knobW+gap),       row2KnobY, knobW, knobH);
+  agcEnableButton.setBounds(lx + 2*(knobW+gap),       row2BtnY,  knobW * 2 + gap, 28);
+
+  feedbackStatusLabel.setBounds(lx + 4*(knobW+gap),   row2BtnY, 300, 28);
+
+  // ── Spectrum display — full width ────────────────────────────────
+  const int spectrumHeight = 320;
   spectrumDisplay.setBounds(0, spectrumY, getWidth(), spectrumHeight);
-  
-  // Peaks display + howling log — side by side below chart
-  const int peaksBoxY = spectrumY + spectrumHeight + 10;
-  const int peaksBoxHeight = getHeight() - peaksBoxY - 10;
-  const int gap = 6;
-  const int halfW = (getWidth() - 20 - gap) / 2;
+
+  // ── Peaks + Howling Log — side by side below chart ───────────────
+  const int peaksBoxY = spectrumY + spectrumHeight + 8;
+  const int peaksBoxH = getHeight() - peaksBoxY - 8;
+  const int halfW     = (getWidth() - 20 - 6) / 2;
 
   const int peaksBtnW = 85;
-  peaksLabel.setBounds(10, peaksBoxY, halfW - peaksBtnW - 4, 20);
+  peaksLabel           .setBounds(10, peaksBoxY, halfW - peaksBtnW - 4, 20);
   peaksLogEnabledButton.setBounds(10 + halfW - peaksBtnW, peaksBoxY, peaksBtnW, 20);
-  peaksDisplay.setBounds(10, peaksBoxY + 20, halfW, peaksBoxHeight - 20);
+  peaksDisplay         .setBounds(10, peaksBoxY + 20, halfW, peaksBoxH - 20);
 
-  const int logX = 10 + halfW + gap;
-  const int btnW = 52;
-  const int toggleW = 70;
-  howlingLogLabel.setBounds(logX, peaksBoxY, halfW - btnW - toggleW - 8, 20);
-  clearLogButton.setBounds(logX + halfW - btnW - toggleW - 4, peaksBoxY, btnW, 20);
+  const int logX = 10 + halfW + 6;
+  const int btnW = 52, toggleW = 70;
+  howlingLogLabel .setBounds(logX, peaksBoxY, halfW - btnW - toggleW - 8, 20);
+  clearLogButton  .setBounds(logX + halfW - btnW - toggleW - 4, peaksBoxY, btnW, 20);
   logEnabledButton.setBounds(logX + halfW - toggleW, peaksBoxY, toggleW, 20);
-  howlingLog.setBounds(logX, peaksBoxY + 20, halfW, peaksBoxHeight - 20);
+  howlingLog      .setBounds(logX, peaksBoxY + 20, halfW, peaksBoxH - 20);
 }
 
 //==============================================================================
@@ -558,4 +675,52 @@ void NotchFilterAudioProcessorEditor::restoreSpectrumGuiState() {
       (bool) child.getProperty("showGoertzel", true),
       (int)  child.getProperty("fftSizeId",    3),
       (int)  child.getProperty("floorDbId",    2));
+}
+
+//==============================================================================
+void NotchFilterAudioProcessorEditor::captureSpectrum() {
+  // Timestamp với milliseconds
+  auto now       = std::chrono::system_clock::now();
+  auto time_t_now = std::chrono::system_clock::to_time_t(now);
+  auto ms        = std::chrono::duration_cast<std::chrono::milliseconds>(
+                       now.time_since_epoch()) % 1000;
+  char buf[64];
+  std::strftime(buf, sizeof(buf), "%Y%m%d_%H%M%S", std::localtime(&time_t_now));
+  const juce::String timestamp = juce::String(buf) + "_" +
+                                 juce::String((int)ms.count()).paddedLeft('0', 3);
+
+  // Thư mục lưu
+  auto folder = juce::File::getSpecialLocation(juce::File::userDesktopDirectory)
+                    .getChildFile("Howling_Capture");
+  folder.createDirectory();
+
+  // ===== Lấy data từ DISPLAY (đúng frame đang hiện trên chart) =====
+  auto power    = spectrumDisplay.getGoertzelPowerSnapshot();
+  auto envelope = spectrumDisplay.getGoertzelEnvelopeSnapshot();
+  auto freqsHz  = spectrumDisplay.getGoertzelFreqsSnapshot();
+
+  // CSV log
+  auto logFile = folder.getChildFile(timestamp + "_log.csv");
+  juce::String csv = "Bin,Frequency(Hz),Power(dB),Envelope(dB),Prominence(dB)\n";
+  const int N = (int)power.size();
+  for (int i = 0; i < N; ++i) {
+    const float freq = (i < (int)freqsHz.size()) ? freqsHz[i]
+                       : (300.0f + (float)i / std::max(N-1,1) * (12000.0f - 300.0f));
+    const float env  = (i < (int)envelope.size()) ? envelope[i] : -100.0f;
+    const float prom = power[i] - env;
+    csv += juce::String(i) + "," + juce::String(freq,1) + ","
+        + juce::String(power[i],2) + "," + juce::String(env,2) + ","
+        + juce::String(prom,2) + "\n";
+  }
+  logFile.replaceWithText(csv);
+
+  // PNG screenshot — đúng frame đang hiện
+  auto pngFile = folder.getChildFile(timestamp + "_chart.png");
+  juce::Image img = spectrumDisplay.createComponentSnapshot(spectrumDisplay.getLocalBounds());
+  juce::FileOutputStream out(pngFile);
+  juce::PNGImageFormat{}.writeImageToStream(img, out);
+
+  juce::AlertWindow::showMessageBoxAsync(
+      juce::AlertWindow::InfoIcon, "Capture OK",
+      "Saved to Desktop/Howling_Capture/\n" + timestamp);
 }

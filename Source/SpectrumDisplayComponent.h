@@ -44,6 +44,11 @@ public:
   // For checking if prepared
   bool isPrepared() const { return currentSampleRate > 0; }
 
+  // Snapshot for capture/logging (returns copy of current display data)
+  std::vector<float> getGoertzelPowerSnapshot()   const { return cachedGoertzelPower; }
+  std::vector<float> getGoertzelEnvelopeSnapshot() const { return cachedGoertzelEnvelope; }
+  std::vector<float> getGoertzelFreqsSnapshot()    const { return cachedGoertzelFreqsHz; }
+
   //==============================================================================
   void paint(juce::Graphics &g) override;
   void resized() override;
@@ -83,14 +88,18 @@ private:
   // (no separate computation; reuses the howling detector's Goertzel data)
   std::vector<float> cachedGoertzelPower;
   std::vector<float> cachedGoertzelFreqsHz;
-  std::vector<float> cachedGoertzelEnvelope;  // Signal envelope for visualization
+  std::vector<float> cachedGoertzelEnvelope;        // coarse envelope (peak detection)
+  std::vector<float> cachedGoertzelSmoothEnvelope;  // smooth envelope (spectral average)
   float cachedGoertzelAvgPower  = 1e-9f;
   int   cachedGoertzelNumSamples = 0;
+
+  struct PeakDot { float freqHz; float powerDb; };
+  std::vector<PeakDot> cachedGoertzelPeaks;
 
   int currentNumChannels{2};
   
   // Floor dB setting
-  float floorDb{-60.0f};
+  float floorDb{-150.0f};
   
   // Enable/disable spectrum analyzer
   bool spectrumEnabled{true};
@@ -111,10 +120,13 @@ private:
   float hoverFrequencyHz{0.0f}; // Frequency in Hz
   float hoverInputDb{-100.0f};
   float hoverOutputDb{-100.0f};
-  float hoverGoertzelDb{-100.0f};
+  float hoverGoertzelDb
+    {-100.0f};
 
   // UI controls
   juce::ToggleButton enableButton{"Enable Spectrum"};
+  juce::ToggleButton goertzelButton{"Goertzel"};
+  juce::ToggleButton envelopeButton{"Envelope"};
   juce::ComboBox fftSizeCombo;
   juce::ComboBox floorDbCombo;
   juce::Label fftSizeLabel;

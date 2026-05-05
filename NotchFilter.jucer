@@ -2,9 +2,77 @@
 
 <JUCERPROJECT id="ZXJxZy" name="Notch Filter" projectType="audioplug" useAppConfig="0"
               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" pluginFormats="buildVST3"
-              companyWebsite="nghero.vn">
+              companyWebsite="nghero.vn" headerPath=".&#10;../../&#10;../../../cpp/engine/&#10;../../../cpp/engine/rnnoise/&#10;/opt/homebrew/Cellar/fftw/3.3.10_1/include&#10;/opt/homebrew/Cellar/speexdsp/1.2.1/include&#10;/Users/jimmy/Working/NgheRo/openssl/include&#10;/usr/local/include&#10;/Users/jimmy/Working/NgheRo/src/src&#10;/Users/jimmy/Working/NgheRo/src/src/third_party/abseil-cpp"
+              cppLanguageStandard="20">
   <MAINGROUP id="dJTYj2" name="Notch Filter">
     <GROUP id="{63A59F2B-EC9E-FE4F-A3B7-FC0260ACF565}" name="Source">
+      <FILE id="lDmAB4" name="AdaptiveFeedbackCanceller.h" compile="0" resource="0"
+            file="Source/AdaptiveFeedbackCanceller.h"/>
+      <FILE id="lx5cSy" name="FrequencyShifter.h" compile="0" resource="0"
+            file="Source/FrequencyShifter.h"/>
+      <GROUP id="{FCA86392-23F3-1162-1677-9851540AE8E4}" name="webrtc">
+        <FILE id="ixOmDg" name="WebRTCDenoiser.cpp" compile="1" resource="0"
+              file="../../webrtc/WebRTCDenoiser.cpp"/>
+        <FILE id="b8m7Nf" name="WebRTCDenoiser.h" compile="0" resource="0"
+              file="../../webrtc/WebRTCDenoiser.h"/>
+      </GROUP>
+      <FILE id="HOKz19" name="EnvelopeGoertzelDetector.h" compile="0" resource="0"
+            file="../../howling/EnvelopeGoertzelDetector.h"/>
+      <FILE id="s3eJ8W" name="HowlingFrequencyDetector_Envelop.h" compile="0"
+            resource="0" file="../../howling/HowlingFrequencyDetector_Envelop.h"/>
+      <FILE id="lmoH4j" name="HowlingFrequencyDetector_Envelop.cpp" compile="1"
+            resource="0" file="../../howling/HowlingFrequencyDetector_Envelop.cpp"/>
+      <FILE id="G1xb0Y" name="Denoise.cpp" compile="1" resource="0" file="../../common/Denoise.cpp"/>
+      <FILE id="bzWugC" name="Denoise.h" compile="0" resource="0" file="../../common/Denoise.h"/>
+      <GROUP id="{F6151385-CDD6-A2B6-1DC6-2436D37C6279}" name="rnnoise">
+        <FILE id="svUZYM" name="_kiss_fft_guts.h" compile="0" resource="0"
+              file="../../rnnoise/_kiss_fft_guts.h"/>
+        <FILE id="widq6m" name="arch.h" compile="0" resource="0" file="../../rnnoise/arch.h"/>
+        <FILE id="HgPhML" name="celt_lpc.c" compile="1" resource="0" file="../../rnnoise/celt_lpc.c"/>
+        <FILE id="C23O2C" name="celt_lpc.h" compile="0" resource="0" file="../../rnnoise/celt_lpc.h"/>
+        <FILE id="ntfKIl" name="common.h" compile="0" resource="0" file="../../rnnoise/common.h"/>
+        <FILE id="BXaLOg" name="compile.sh" compile="0" resource="1" file="../../rnnoise/compile.sh"/>
+        <FILE id="VTDG2F" name="cpu_support.h" compile="0" resource="0" file="../../rnnoise/cpu_support.h"/>
+        <FILE id="rXByHX" name="denoise.c" compile="1" resource="0" file="../../rnnoise/denoise.c"/>
+        <FILE id="oqlWTo" name="denoise.h" compile="0" resource="0" file="../../rnnoise/denoise.h"/>
+        <FILE id="oJft80" name="dump_features.c" compile="1" resource="0" file="../../rnnoise/dump_features.c"/>
+        <FILE id="PCVY4r" name="dump_rnnoise_tables.c" compile="1" resource="0"
+              file="../../rnnoise/dump_rnnoise_tables.c"/>
+        <FILE id="VLq5l1" name="equalizer.c" compile="1" resource="0" file="../../rnnoise/equalizer.c"/>
+        <FILE id="bACkho" name="equalizer.h" compile="0" resource="0" file="../../rnnoise/equalizer.h"/>
+        <FILE id="LN3HbR" name="fft.h" compile="0" resource="0" file="../../rnnoise/fft.h"/>
+        <FILE id="NQ7DJO" name="kiss_fft.c" compile="1" resource="0" file="../../rnnoise/kiss_fft.c"/>
+        <FILE id="YR5taN" name="kiss_fft.h" compile="0" resource="0" file="../../rnnoise/kiss_fft.h"/>
+        <FILE id="JzELG6" name="nnet.c" compile="1" resource="0" file="../../rnnoise/nnet.c"/>
+        <FILE id="u3uQnY" name="nnet.h" compile="0" resource="0" file="../../rnnoise/nnet.h"/>
+        <FILE id="XMZcMq" name="nnet_arch.h" compile="0" resource="0" file="../../rnnoise/nnet_arch.h"/>
+        <FILE id="YWQHrj" name="nnet_default.c" compile="1" resource="0" file="../../rnnoise/nnet_default.c"/>
+        <FILE id="QwbtCg" name="opus_types.h" compile="0" resource="0" file="../../rnnoise/opus_types.h"/>
+        <FILE id="AvgecR" name="parse_lpcnet_weights.c" compile="1" resource="0"
+              file="../../rnnoise/parse_lpcnet_weights.c"/>
+        <FILE id="sesqm6" name="pitch.c" compile="1" resource="0" file="../../rnnoise/pitch.c"/>
+        <FILE id="f4yakw" name="pitch.h" compile="0" resource="0" file="../../rnnoise/pitch.h"/>
+        <FILE id="GdbLWC" name="rnn.c" compile="1" resource="0" file="../../rnnoise/rnn.c"/>
+        <FILE id="aZrsf0" name="rnn.h" compile="0" resource="0" file="../../rnnoise/rnn.h"/>
+        <FILE id="tkdjrd" name="rnn_train.py" compile="0" resource="1" file="../../rnnoise/rnn_train.py"/>
+        <FILE id="v4TAiU" name="rnnoise.h" compile="0" resource="0" file="../../rnnoise/rnnoise.h"/>
+        <FILE id="Zshktj" name="rnnoise_data.c" compile="1" resource="0" file="../../rnnoise/rnnoise_data.c"/>
+        <FILE id="Tw2iCX" name="rnnoise_data.h" compile="0" resource="0" file="../../rnnoise/rnnoise_data.h"/>
+        <FILE id="pUpKik" name="rnnoise_data_little.c" compile="1" resource="0"
+              file="../../rnnoise/rnnoise_data_little.c"/>
+        <FILE id="pf5cim" name="rnnoise_data_little.h" compile="0" resource="0"
+              file="../../rnnoise/rnnoise_data_little.h"/>
+        <FILE id="Ph2Hh5" name="rnnoise_tables.c" compile="1" resource="0"
+              file="../../rnnoise/rnnoise_tables.c"/>
+        <FILE id="OwT8HB" name="vec.h" compile="0" resource="0" file="../../rnnoise/vec.h"/>
+        <FILE id="G9R1m2" name="vec_avx.h" compile="0" resource="0" file="../../rnnoise/vec_avx.h"/>
+        <FILE id="OXDGt0" name="vec_neon.h" compile="0" resource="0" file="../../rnnoise/vec_neon.h"/>
+        <FILE id="iLFVcQ" name="write_weights.c" compile="1" resource="0" file="../../rnnoise/write_weights.c"/>
+      </GROUP>
+      <GROUP id="{D319764F-7758-B776-740B-BD4F88C19ACE}" name="ebu128">
+        <FILE id="AamtME" name="Ebu128.cpp" compile="1" resource="0" file="../../ebu128/Ebu128.cpp"/>
+        <FILE id="XhEI7N" name="Ebu128.h" compile="0" resource="0" file="../../ebu128/Ebu128.h"/>
+      </GROUP>
       <FILE id="ULm8Ec" name="EnvelopeGoertzelDetector.cpp" compile="1" resource="0"
             file="../../howling/EnvelopeGoertzelDetector.cpp"/>
       <FILE id="GuzwYF" name="IHowlingFrequencyDetector.h" compile="0" resource="0"
@@ -54,27 +122,29 @@
   </MODULES>
   <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"/>
   <EXPORTFORMATS>
-    <XCODE_MAC targetFolder="Builds/MacOSX" extraDefs="USE_GPL_FFTW3=1" externalLibraries="fftw3f">
+    <XCODE_MAC targetFolder="Builds/MacOSX" extraDefs="USE_GPL_FFTW3=1" externalLibraries="fftw3f&#10;speexdsp&#10;crypto&#10;samplerate&#10;webrtc"
+               xcodeValidArchs="arm64">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" targetName="NewProject" headerPath="../../../&#10;.&#10;/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/third_party/ios/macos-arm64/include"
-                       libraryPath="/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/third_party/ios/macos-arm64/lib"/>
-        <CONFIGURATION isDebug="0" name="Release" targetName="NewProject" headerPath="../../../&#10;."/>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="NewProject" headerPath="../../../&#10;.&#10;.&#10;../../&#10;../../../cpp/engine&#10;../../../cpp/engine/rnnoise&#10;/opt/homebrew/Cellar/fftw/3.3.10_1/include&#10;/opt/homebrew/Cellar/speexdsp/1.2.1/include&#10;/Users/jimmy/Working/NgheRo/openssl/include&#10;/usr/local/include&#10;/Users/jimmy/Working/NgheRo/src/src&#10;/Users/jimmy/Working/NgheRo/src/src/third_party/abseil-cpp"
+                       libraryPath="/opt/homebrew/Cellar/fftw/3.3.10_1/lib&#10;/opt/homebrew/Cellar/speexdsp/1.2.1/lib&#10;/Users/jimmy/Working/NgheRo/openssl&#10;/usr/local/lib&#10;../../../../third_party/webrtc/mac/arm64"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="NewProject" headerPath="../../../&#10;.&#10;/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/plugin/libs/webrtc/include&#10;/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/plugin/libs/webrtc/include/third_party/abseil-cpp"
+                       libraryPath="/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/plugin/libs/webrtc/release"/>
       </CONFIGURATIONS>
       <MODULEPATHS>
-        <MODULEPATH id="juce_core" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_data_structures" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_events" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_graphics" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_gui_basics" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_gui_extra" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_basics" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_devices" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_formats" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_plugin_client" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_processors" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_processors_headless" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_utils" path="../../../../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_dsp" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_basics" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../../Downloads/JUCE/modules"/>
       </MODULEPATHS>
     </XCODE_MAC>
   </EXPORTFORMATS>

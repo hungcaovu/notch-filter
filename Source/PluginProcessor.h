@@ -7,10 +7,16 @@
 #pragma once
 
 #include "../../../howling/NotchBiquad.h" // NotchBiquad + OnePoleSmoother + dbToLinear
+#include "FrequencyShifter.h"
+#include "AdaptiveFeedbackCanceller.h"
+#include "FeedbackAGC.h"
 #include <JuceHeader.h>
-#include "../../../howling/HowlingFrequencyDetector_Goertzel.h" // owns bank + processBlock
+#include "../../../howling/HowlingFrequencyDetector_Envelop.h" // owns bank + processBlock
 #include "../../../howling/IHowlingFrequencyDetector.h"
 #include "../../../utils/RingBuffer.h"
+#include "../../../ebu128/Ebu128.h"
+#include "../../../common/Denoise.h"
+#include "../../../webrtc/WebRTCDenoiser.h"
 
 
 //==============================================================================
@@ -86,7 +92,22 @@ public:
    * Full howling detector — owns GoertzelPowerAnalyzer + HowlingNotchBank.
    * Read analyzer data only while holding getDataLock().
    */
-  const HowlingFrequencyDetector_Goertzel& getHowlingDetector() const { return howlingDetector; }
+  const HowlingFrequencyDetector_Envelop& getHowlingDetector() const { return howlingDetector; }
+  void setGoertzelFloorDb(float db) { howlingDetector.setNoiseFloorDb(db); }
+
+  // Feedback suppressor info for GUI
+  struct FeedbackSuppressorInfo {
+    bool  freqShiftEnabled = false;
+    float freqShiftHz      = 0.0f;
+    bool  afcEnabled       = false;
+    float afcStepSize      = 0.0f;
+    double afcMisalignL    = 0.0;
+    double afcMisalignR    = 0.0;
+    bool  agcEnabled       = false;
+    bool  agcActive        = false;   // true khi đang giảm gain
+    float agcGainDb        = 0.0f;
+  };
+  FeedbackSuppressorInfo getFeedbackSuppressorInfo() const;
 
 private:
   //============================================================================
@@ -107,8 +128,8 @@ private:
   RingBuffer ringInput{1, 8192};
   RingBuffer ringOutput{1, 8192};
 
-  // Howling detector — contains GoertzelPowerAnalyzer + HowlingNotchBank
-  HowlingFrequencyDetector_Goertzel howlingDetector;
+  // Howling detector — contains EnvelopeGoertzelDetector + HowlingNotchBank
+  HowlingFrequencyDetector_Envelop howlingDetector;
   static constexpr int detectorAnalysisLength = 960; // ~20 ms at 48 kHz
 
   // Latest peaks for GUI display (protected by peaksLock)
@@ -117,6 +138,28 @@ private:
 
   // Sine wave generator state
   double sinePhase{0.0};
+
+  // EBU R128 input loudness normalization
+  Ebu128LoudnessMeter ebu128Input;
+  float currentGainEbu128Input{-70.0f};
+
+  // EBU R128 output measurement (after denoise)
+  Ebu128LoudnessMeter ebu128Output;
+  float currentGainEbu128Output{-70.0f};
+
+  // RNNoise denoiser
+  std::unique_ptr<RnNoiseCommonPlugin> m_rnnoise;
+
+  // WebRTC NS denoiser
+  WebRTCDenoiser webrtcDenoiser;
+
+  // Feedback suppressors
+  FrequencyShifter freqShifter;
+  AdaptiveFeedbackCanceller afc;
+  FeedbackAGC feedbackAGC;
+  std::vector<float> prevSpeakerL;
+  std::vector<float> prevSpeakerR;
+  int prevSpeakerSize{0};
 
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NotchFilterAudioProcessor)
 };

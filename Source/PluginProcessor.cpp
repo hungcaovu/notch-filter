@@ -26,7 +26,18 @@ static constexpr const char *sineAmplitude = "sineAmplitude"; // Sine wave gener
 static constexpr const char *sineEnable = "sineEnable"; // Enable/disable sine wave generator
 static constexpr const char *filterMode = "filterMode"; // 0=Notch, 1=Peaking EQ
 static constexpr const char *hpfFreq   = "hpfFreq";    // HPF cutoff Hz
-static constexpr const char *hpfEnable = "hpfEnable";  // Enable/disable HPF
+static constexpr const char *hpfEnable      = "hpfEnable";      // Enable/disable HPF
+static constexpr const char *howlSuppress   = "howlSuppress";   // Enable/disable howling suppression
+static constexpr const char *webrtcDenoise  = "webrtcDenoise";  // Enable/disable WebRTC NS
+static constexpr const char *rnnoiseEnable  = "rnnoiseEnable";  // Enable/disable RNNoise
+static constexpr const char *freqShiftEnable = "freqShiftEnable";
+static constexpr const char *freqShiftHz     = "freqShiftHz";
+static constexpr const char *afcEnable       = "afcEnable";
+static constexpr const char *afcStepSize     = "afcStepSize";
+static constexpr const char *agcEnable       = "agcEnable";
+static constexpr const char *agcThreshDb     = "agcThreshDb";
+static constexpr const char *agcTargetDb     = "agcTargetDb";
+static constexpr const char *autoFeedback    = "autoFeedback";  // master auto mode
 } // namespace Params
 
 //==============================================================================
@@ -66,10 +77,10 @@ NotchFilterAudioProcessor::createParameterLayout() {
       juce::NormalisableRange<float>(20.0f, 24000.0f, 1.0f, 1.0f), 1000.0f,
       juce::AudioParameterFloatAttributes().withLabel("Hz")));
 
-  // Sine wave generator amplitude in dBFS (-60 to 0 dB)
+  // Sine wave generator amplitude in dBFS (-150 to 0 dB)
   layout.add(std::make_unique<juce::AudioParameterFloat>(
       Params::sineAmplitude, "Sine Amplitude",
-      juce::NormalisableRange<float>(-60.0f, 0.0f, 0.1f), -12.0f,
+      juce::NormalisableRange<float>(-150.0f, 0.0f, 0.1f), -12.0f,
       juce::AudioParameterFloatAttributes().withLabel("dB")));
 
   // Enable/disable sine wave generator
@@ -91,6 +102,49 @@ NotchFilterAudioProcessor::createParameterLayout() {
   layout.add(std::make_unique<juce::AudioParameterBool>(
       Params::hpfEnable, "HPF Enable", false));
 
+  // Enable/disable howling suppression (detection still runs)
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::howlSuppress, "Howl Suppress", true));
+
+  // Enable/disable WebRTC noise suppression
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::webrtcDenoise, "WebRTC Denoise", false));
+
+  // Enable/disable RNNoise
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::rnnoiseEnable, "RNNoise Enable", false));
+
+  // Frequency Shifter
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::freqShiftEnable, "Freq Shift Enable", false));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      Params::freqShiftHz, "Freq Shift Hz",
+      juce::NormalisableRange<float>(0.5f, 25.0f, 0.1f, 0.5f), 7.0f,
+      juce::AudioParameterFloatAttributes().withLabel("Hz")));
+
+  // Adaptive Feedback Canceller
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::afcEnable, "AFC Enable", false));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      Params::afcStepSize, "AFC Step Size",
+      juce::NormalisableRange<float>(0.005f, 0.5f, 0.001f, 0.4f), 0.05f));
+
+  // Auto feedback suppression master toggle
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::autoFeedback, "Auto Feedback", false));
+
+  // Feedback AGC
+  layout.add(std::make_unique<juce::AudioParameterBool>(
+      Params::agcEnable, "AGC Enable", false));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      Params::agcThreshDb, "AGC Rise Threshold",
+      juce::NormalisableRange<float>(2.0f, 20.0f, 0.5f), 6.0f,
+      juce::AudioParameterFloatAttributes().withLabel("dB/100ms")));
+  layout.add(std::make_unique<juce::AudioParameterFloat>(
+      Params::agcTargetDb, "AGC Target Gain",
+      juce::NormalisableRange<float>(-30.0f, -3.0f, 0.5f), -12.0f,
+      juce::AudioParameterFloatAttributes().withLabel("dB")));
+
   return layout;
 }
 
@@ -108,9 +162,17 @@ NotchFilterAudioProcessor::NotchFilterAudioProcessor()
       )
 #endif
 {
+  m_rnnoise = std::make_unique<RnNoiseCommonPlugin>(1, 2);
 }
 
-NotchFilterAudioProcessor::~NotchFilterAudioProcessor() {}
+NotchFilterAudioProcessor::~NotchFilterAudioProcessor()
+{
+  if (m_rnnoise)
+  {
+    m_rnnoise->deinit();
+    m_rnnoise.reset();
+  }
+}
 
 //==============================================================================
 const juce::String NotchFilterAudioProcessor::getName() const {
@@ -190,6 +252,14 @@ void NotchFilterAudioProcessor::prepareToPlay(double sampleRate,
   hpfFreqSmoother.prepare(sampleRate, smoothTime);
   hpfFreqSmoother.setCurrentAndTarget(*apvts.getRawParameterValue(Params::hpfFreq));
 
+  // EBU R128 — use output channel count (buffer in processBlock has max(in,out) channels)
+  const int numEbuCh = std::max(1, std::max(getTotalNumInputChannels(), getTotalNumOutputChannels()));
+  ebu128Input.prepareToPlay(sampleRate, numEbuCh, samplesPerBlock, /*expectedRequestRate=*/20);
+  ebu128Output.prepareToPlay(sampleRate, numEbuCh, samplesPerBlock, /*expectedRequestRate=*/20);
+
+  // RNNoise denoiser
+  m_rnnoise->init(samplesPerBlock, static_cast<float>(sampleRate));
+
   // Reset ring buffers for spectrum analyzer
   ringInput.reset(8192);
   ringOutput.reset(8192);
@@ -203,16 +273,41 @@ void NotchFilterAudioProcessor::prepareToPlay(double sampleRate,
   howlingDetector.setPeakToAvgGate(5.0f);
   howlingDetector.setGrowthGate(1.05f);
   howlingDetector.setSharpGate(2.0f);
-  howlingDetector.setNumFreqs(300);       // ~40 Hz/bin over 120-12000 Hz
-  howlingDetector.setBankMaxDepthDb(20.0f);  // depth at severity = 1.0
-  howlingDetector.setBankMinDepthDb(6.0f);   // depth at severity = 0.0
-  howlingDetector.setBankReleaseFrames(100); // ~2 s fade-out
-  howlingDetector.setBankFreqSmooth(0.3f);   // 30%/frame ≈ 80 ms freq convergence
+  howlingDetector.setNumFreqs(300);            // ~40 Hz/bin over 120-12000 Hz
+  howlingDetector.setMinFreqHz(120.0f);        // detect down to 120 Hz
+  howlingDetector.setBankMaxDepthDb(20.0f);    // depth at severity = 1.0
+  howlingDetector.setBankMinDepthDb(6.0f);     // depth at severity = 0.0
+  howlingDetector.setBankReleaseFrames(100);   // ~2 s fade-out
+  howlingDetector.setBankFreqSmooth(0.3f);     // 30%/frame ≈ 80 ms freq convergence
   // Explicit bank prepare with known channel count — no lazy init in processBlock
   howlingDetector.prepareBank(sampleRate, numCh);
+
+  // WebRTC NS denoiser
+  webrtcDenoiser.prepare(sampleRate, numCh);
+
+  // Feedback suppressors
+  freqShifter.prepare(sampleRate, numCh);
+  freqShifter.setShiftHz(*apvts.getRawParameterValue(Params::freqShiftHz));
+
+  afc.prepare(sampleRate, numCh, 512);
+  afc.setStepSize(*apvts.getRawParameterValue(Params::afcStepSize));
+
+  prevSpeakerL.assign(static_cast<size_t>(samplesPerBlock), 0.0f);
+  prevSpeakerR.assign(static_cast<size_t>(samplesPerBlock), 0.0f);
+  prevSpeakerSize = samplesPerBlock;
+
+  // Feedback AGC
+  feedbackAGC.prepare(sampleRate, numCh);
+  feedbackAGC.setRiseThreshDb(*apvts.getRawParameterValue(Params::agcThreshDb));
+  feedbackAGC.setTargetGainDb(*apvts.getRawParameterValue(Params::agcTargetDb));
 }
 
-void NotchFilterAudioProcessor::releaseResources() { notch.reset(); }
+void NotchFilterAudioProcessor::releaseResources()
+{
+  notch.reset();
+  if (m_rnnoise)
+    m_rnnoise->deinit();
+}
 
 #ifndef JucePlugin_PreferredChannelConfigurations
 bool NotchFilterAudioProcessor::isBusesLayoutSupported(
@@ -240,12 +335,82 @@ void NotchFilterAudioProcessor::processBlock(
     juce::AudioBuffer<float> &buffer, juce::MidiBuffer & /*midiMessages*/) {
   juce::ScopedNoDenormals noDenormals;
 
+  // Guard: if not properly prepared, clear and return
+  if (currentSampleRate <= 0.0 || buffer.getNumSamples() == 0 || buffer.getNumChannels() == 0)
+  {
+    buffer.clear();
+    return;
+  }
+
   const bool filterEnabled =
       apvts.getRawParameterValue(Params::enable)->load() > 0.5f;
   const int numSamples = buffer.getNumSamples();
   const int totalChannels = getTotalNumInputChannels();
   const int numCh =
       std::min(totalChannels, std::min(getTotalNumOutputChannels(), NotchBiquad::kMaxChannels));
+
+  // Copy input for spectrum analysis — taken before any processing
+  juce::AudioBuffer<float> inputCopy;
+  inputCopy.makeCopyOf(buffer);
+
+  // EBU R128 input normalization → target -27 LUFS
+  ebu128Input.processBlock(buffer);
+  currentGainEbu128Input = ebu128Input.getMomentaryLoudness();
+//  if (currentGainEbu128Input > -60.0f)
+//  {
+//    const float gain = dbToLinear(-27.0f - currentGainEbu128Input);
+//    buffer.applyGain(gain);
+//  }
+
+  // ── Auto / manual feedback suppression flags ─────────────────
+  const bool autoMode = apvts.getRawParameterValue(Params::autoFeedback)->load() > 0.5f;
+  // In auto mode: use fixed good-defaults; manual knobs still visible but overridden
+  const bool agcEnabled = autoMode || apvts.getRawParameterValue(Params::agcEnable)->load() > 0.5f;
+  const bool fsEnabled  = autoMode || apvts.getRawParameterValue(Params::freqShiftEnable)->load() > 0.5f;
+  const bool afcEnabled2= autoMode || apvts.getRawParameterValue(Params::afcEnable)->load() > 0.5f;
+
+  // ── Feedback AGC — chạy đầu tiên, trước mọi thứ khác ────────
+  if (agcEnabled) {
+    if (autoMode) {
+      feedbackAGC.setRiseThreshDb(5.0f);
+      feedbackAGC.setTargetGainDb(-18.0f);  // -18dB mạnh hơn
+      feedbackAGC.setHoldMs(4000.0f);       // giữ 4 giây
+      feedbackAGC.setReleaseMs(8000.0f);    // release rất chậm 8 giây
+    } else {
+      feedbackAGC.setRiseThreshDb(*apvts.getRawParameterValue(Params::agcThreshDb));
+      feedbackAGC.setTargetGainDb(*apvts.getRawParameterValue(Params::agcTargetDb));
+    }
+    float* ptrs[2] = {
+      (numCh > 0) ? buffer.getWritePointer(0) : nullptr,
+      (numCh > 1) ? buffer.getWritePointer(1) : nullptr
+    };
+    feedbackAGC.processBlock(ptrs, numCh, numSamples);
+  }
+
+  // RNNoise denoiser
+  const bool rnnoiseEnabled = apvts.getRawParameterValue(Params::rnnoiseEnable)->load() > 0.5f;
+  if (rnnoiseEnabled && m_rnnoise)
+  {
+    juce::AudioSourceChannelInfo info(&buffer, 0, numSamples);
+    m_rnnoise->process(info);
+  }
+
+  // WebRTC NS denoiser
+  {
+    const bool webrtcEnabled = apvts.getRawParameterValue(Params::webrtcDenoise)->load() > 0.5f;
+    webrtcDenoiser.setEnabled(webrtcEnabled);
+    if (webrtcEnabled) {
+      float* chPtrs[2] = {};
+      for (int ch = 0; ch < numCh && ch < buffer.getNumChannels(); ++ch)
+        chPtrs[ch] = buffer.getWritePointer(ch);
+      webrtcDenoiser.process(chPtrs, numCh, numSamples);
+    }
+  }
+
+  // EBU R128 output measurement (after denoise)
+  ebu128Output.processBlock(buffer);
+  currentGainEbu128Output = ebu128Output.getMomentaryLoudness();
+  DBG("EBU Output (post-denoise): " << currentGainEbu128Output);
 
   // Generate sine wave if enabled (add sine wave to input, don't replace)
   const bool sineEnabled = apvts.getRawParameterValue(Params::sineEnable)->load() > 0.5f;
@@ -279,10 +444,6 @@ void NotchFilterAudioProcessor::processBlock(
     // Update global phase for next block
     sinePhase = phase;
   }
-
-  // Copy input for spectrum analysis
-  juce::AudioBuffer<float> inputCopy;
-  inputCopy.makeCopyOf(buffer);
 
   // ---- update smoother targets from current parameter values ----
   freqSmoother.setTarget(*apvts.getRawParameterValue(Params::freq));
@@ -356,6 +517,9 @@ void NotchFilterAudioProcessor::processBlock(
   // Howling detection + FBX bank suppression — single call to the detector.
   //   Internally: accumulates mono (pre-bank) → detects → updates bank → applies bank.
   {
+    const bool howlSuppressEnabled = apvts.getRawParameterValue(Params::howlSuppress)->load() > 0.5f;
+    howlingDetector.setSuppressEnabled(howlSuppressEnabled);
+
     float* chPtrs[NotchBiquad::kMaxChannels] = {};
     for (int ch = 0; ch < numCh && ch < buffer.getNumChannels(); ++ch)
       chPtrs[ch] = buffer.getWritePointer(ch);
@@ -369,6 +533,39 @@ void NotchFilterAudioProcessor::processBlock(
     juce::ScopedLock sl(peaksLock);
     latestPeaksInfo.peaks      = howlingDetector.getLatestPeaks();
     latestPeaksInfo.hasNewData = true;
+  }
+
+  // ── Adaptive Feedback Canceller ───────────────────────────────
+  if (afcEnabled2) {
+    afc.setStepSize(autoMode ? 0.03f : static_cast<float>(*apvts.getRawParameterValue(Params::afcStepSize)));
+    const int prevN = std::min(numSamples, prevSpeakerSize);
+    float* pL = (numCh > 0 && buffer.getNumChannels() > 0) ? buffer.getWritePointer(0) : nullptr;
+    float* pR = (numCh > 1 && buffer.getNumChannels() > 1) ? buffer.getWritePointer(1) : nullptr;
+    for (int s = 0; s < prevN; ++s) {
+      if (pL) pL[s] = afc.processSample(0, pL[s], prevSpeakerL[s]);
+      if (pR) pR[s] = afc.processSample(1, pR[s], prevSpeakerR[s]);
+    }
+  }
+
+  // ── Frequency Shifter ─────────────────────────────────────────
+  if (fsEnabled) {
+    freqShifter.setShiftHz(autoMode ? 7.0f : static_cast<float>(*apvts.getRawParameterValue(Params::freqShiftHz)));
+    float* ptrs[2] = {
+      (numCh > 0 && buffer.getNumChannels() > 0) ? buffer.getWritePointer(0) : nullptr,
+      (numCh > 1 && buffer.getNumChannels() > 1) ? buffer.getWritePointer(1) : nullptr
+    };
+    freqShifter.processBlock(ptrs, numCh, numSamples);
+  }
+
+  // Save current output as AFC reference for next block
+  if (afcEnabled2) {
+    const int storeN = std::min(numSamples, prevSpeakerSize);
+    const float* pL = (numCh > 0 && buffer.getNumChannels() > 0) ? buffer.getReadPointer(0) : nullptr;
+    const float* pR = (numCh > 1 && buffer.getNumChannels() > 1) ? buffer.getReadPointer(1) : nullptr;
+    for (int s = 0; s < storeN; ++s) {
+      prevSpeakerL[s] = pL ? pL[s] : 0.0f;
+      prevSpeakerR[s] = pR ? pR[s] : 0.0f;
+    }
   }
 
   // Push to spectrum ring buffers (input = pre-filter, output = post-manual + post-bank)
@@ -451,6 +648,22 @@ NotchFilterAudioProcessor::DetectorPeaksInfo NotchFilterAudioProcessor::getLates
   juce::ScopedLock sl(peaksLock);
   DetectorPeaksInfo info = latestPeaksInfo;
   latestPeaksInfo.hasNewData = false;
+  return info;
+}
+
+//==============================================================================
+NotchFilterAudioProcessor::FeedbackSuppressorInfo
+NotchFilterAudioProcessor::getFeedbackSuppressorInfo() const {
+  FeedbackSuppressorInfo info;
+  info.freqShiftEnabled = apvts.getRawParameterValue(Params::freqShiftEnable)->load() > 0.5f;
+  info.freqShiftHz      = *apvts.getRawParameterValue(Params::freqShiftHz);
+  info.afcEnabled       = apvts.getRawParameterValue(Params::afcEnable)->load() > 0.5f;
+  info.afcStepSize      = *apvts.getRawParameterValue(Params::afcStepSize);
+  info.afcMisalignL     = afc.getMisalignmentDb(0);
+  info.afcMisalignR     = afc.getMisalignmentDb(1);
+  info.agcEnabled       = apvts.getRawParameterValue(Params::agcEnable)->load() > 0.5f;
+  info.agcActive        = feedbackAGC.isActive();
+  info.agcGainDb        = feedbackAGC.getGainDb();
   return info;
 }
 

@@ -41,6 +41,26 @@ SpectrumDisplayComponent::SpectrumDisplayComponent() {
   enableButton.setColour(juce::ToggleButton::tickColourId, Col::highlight);
   addAndMakeVisible(enableButton);
 
+  // Goertzel toggle
+  goertzelButton.setToggleState(true, juce::dontSendNotification);
+  goertzelButton.onClick = [this] {
+    showGoertzel = goertzelButton.getToggleState();
+    repaint();
+  };
+  goertzelButton.setColour(juce::ToggleButton::textColourId, Col::text);
+  goertzelButton.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xffaa55ff));
+  addAndMakeVisible(goertzelButton);
+
+  // Envelope toggle
+  envelopeButton.setToggleState(true, juce::dontSendNotification);
+  envelopeButton.onClick = [this] {
+    showEnvelope = envelopeButton.getToggleState();
+    repaint();
+  };
+  envelopeButton.setColour(juce::ToggleButton::textColourId, Col::text);
+  envelopeButton.setColour(juce::ToggleButton::tickColourId, juce::Colour(0xffff8800));
+  addAndMakeVisible(envelopeButton);
+
   // Setup FFT size combo
   fftSizeCombo.addItem("512", 1);
   fftSizeCombo.addItem("1024", 2);
@@ -73,7 +93,7 @@ SpectrumDisplayComponent::SpectrumDisplayComponent() {
   floorDbCombo.addItem("-100 dB", 4);
   floorDbCombo.addItem("-150 dB", 5);
   floorDbCombo.addItem("-200 dB", 6);
-  floorDbCombo.setSelectedId(2, juce::dontSendNotification); // Default -60 dB
+  floorDbCombo.setSelectedId(5, juce::dontSendNotification); // Default -150 dB
   floorDbCombo.onChange = [this] {
     int id = floorDbCombo.getSelectedId();
     if (id == 1)
@@ -182,6 +202,12 @@ void SpectrumDisplayComponent::resized() {
   enableButton.setBounds(x, ctrlY, 130, ctrlH);
   x += 130 + gap * 2;
 
+  goertzelButton.setBounds(x, ctrlY, 75, ctrlH);
+  x += 75 + gap;
+
+  envelopeButton.setBounds(x, ctrlY, 75, ctrlH);
+  x += 75 + gap * 2;
+
   fftSizeLabel.setBounds(x, ctrlY, lblW, ctrlH);
   x += lblW + 2;
   fftSizeCombo.setBounds(x, ctrlY, comboW, ctrlH);
@@ -212,6 +238,9 @@ void SpectrumDisplayComponent::updateFromProcessor(
     NotchFilterAudioProcessor &processor) {
   if (!spectrumEnabled) return;
 
+  // Sync Goertzel noise floor with GUI floor setting
+  processor.setGoertzelFloorDb(floorDb);
+
   std::vector<float> inputSamples, outputSamples;
   processor.getAudioForAnalysis(inputSamples, outputSamples, analyzer.getFFTSizeValue());
 
@@ -226,11 +255,22 @@ void SpectrumDisplayComponent::updateFromProcessor(
     juce::ScopedLock sl(processor.getDataLock());
     const auto& detector = processor.getHowlingDetector();
     const auto& ga = detector.getAnalyzer();
-    cachedGoertzelPower      = ga.getPower();
-    cachedGoertzelFreqsHz    = ga.getFrequenciesHz();
-    cachedGoertzelEnvelope   = detector.getEnvelope();  // Get envelope for visualization
-    cachedGoertzelAvgPower   = ga.getAveragePower();
-    cachedGoertzelNumSamples = ga.getLastNumSamples();
+    cachedGoertzelPower         = ga.getPower();
+    cachedGoertzelFreqsHz       = ga.getFrequenciesHz();
+    cachedGoertzelEnvelope      = detector.getEnvelope();
+    cachedGoertzelSmoothEnvelope = detector.getSmoothEnvelope();
+    cachedGoertzelAvgPower      = ga.getAveragePower();
+    cachedGoertzelNumSamples    = ga.getLastNumSamples();
+
+    // Cache valid peaks for red-dot display
+    cachedGoertzelPeaks.clear();
+    {
+      juce::ScopedLock sl(processor.getDataLock());
+      const auto peaksInfo = processor.getLatestDetectorPeaks();
+      for (const auto& p : peaksInfo.peaks)
+        if (p.valid)
+          cachedGoertzelPeaks.push_back({ p.fHz, p.P });
+    }
   }
 }
 
@@ -259,7 +299,7 @@ void SpectrumDisplayComponent::drawSpectrum(juce::Graphics &g) {
 
   // Draw horizontal grid lines (dB) - inside grid area
   const float dbMin = floorDb;
-  const float dbMax = 0.0f; // Full scale (typical for FFT display)
+  const float dbMax = 20.0f; // +20 dB headroom to show positive values
   const float dbRange = dbMax - dbMin;
   const float majorStep = (dbRange <= 40.0f) ? 10.0f : 20.0f;
   const float minorStep = majorStep / 2.0f;
@@ -541,7 +581,7 @@ void SpectrumDisplayComponent::mouseMove(const juce::MouseEvent &e) {
     
     hoverGoertzelDb = -100.0f; // Default to invalid
     
-    if (!goertzelFreqs.empty() && !goertzelPower.empty() && goertzelAvgP > 1e-9f) {
+    if (!goertzelFreqs.empty() && !goertzelPower.empty()) {
       // Find closest frequency or interpolate
       if (hoverFrequency >= goertzelFreqs.front() && hoverFrequency <= goertzelFreqs.back()) {
         // Find the two closest frequencies for interpolation
@@ -576,8 +616,8 @@ void SpectrumDisplayComponent::mouseMove(const juce::MouseEvent &e) {
           }
         }
         
-        // Convert power to dB
-        hoverGoertzelDb = 10.0f * std::log10(power / goertzelAvgP + 1e-10f);
+        // power is already in dB (from GoertzelPowerAnalyzer::computePower)
+        hoverGoertzelDb = power;
       }
     }
     
@@ -703,7 +743,7 @@ void SpectrumDisplayComponent::drawOutputSpectrum(juce::Graphics &g,
   // Debug: Check if we have any valid data
   bool hasValidData = false;
   for (int i = 0; i < numBins; ++i) {
-    if (outputSpectrum[i] > -90.0f) { // Not completely silent
+    if (outputSpectrum[i] > dbMin) { // Not completely silent
       hasValidData = true;
       break;
     }
@@ -904,11 +944,11 @@ void SpectrumDisplayComponent::drawGoertzelSpectrum(juce::Graphics &g,
     bool goertzelStarted = false;
     float lastGoertzelX = 0.0f;
 
-    // Note: Goertzel power is already in dB scale from GoertzelPowerAnalyzer
-    // No need for additional conversion
-    auto powerToDb = [&](float power) -> float {
-      // power is already in dB, just clamp to display range
-      return juce::jlimit(dbMin, dbMax, power);
+    const auto& goertzelEnv = cachedGoertzelEnvelope;
+
+    // Helper for envelope line and avgP line (raw dB → clamped display dB)
+    auto powerToDb = [&](float p) -> float {
+      return juce::jlimit(dbMin, dbMax, p);
     };
 
     for (size_t i = 0; i < goertzelFreqs.size(); ++i) {
@@ -916,7 +956,12 @@ void SpectrumDisplayComponent::drawGoertzelSpectrum(juce::Graphics &g,
       if (freq < goertzelFreqMin || freq > goertzelFreqMax || freq > nyquist) continue;
 
       const float x = freqToX(freq);
-      const float db = powerToDb(goertzelPower[i]);
+
+      // Chỉ hiện phần nhú ra khỏi envelope (prominence >= 0)
+      // Nếu power <= envelope thì clamp về envelope (không hiện dưới đường envelope)
+      const float env = (i < goertzelEnv.size()) ? goertzelEnv[i] : dbMin;
+      const float raw = goertzelPower[i];
+      const float db  = juce::jlimit(dbMin, dbMax, std::max(raw, env));
       const float y = spectrumY + spectrumHeight * (1.0f - (db - dbMin) / dbRange);
 
       if (!goertzelStarted) {
@@ -979,6 +1024,44 @@ void SpectrumDisplayComponent::drawGoertzelSpectrum(juce::Graphics &g,
       }
     }
 
+    // Draw smooth envelope curve (cyan, thinner — spectral average)
+    const auto& smoothEnv = cachedGoertzelSmoothEnvelope;
+    if (showEnvelope && !smoothEnv.empty() && smoothEnv.size() == goertzelPower.size()) {
+      juce::Path smoothPath;
+      bool smoothStarted = false;
+      for (size_t i = 0; i < goertzelFreqs.size(); ++i) {
+        const float freq = goertzelFreqs[i];
+        if (freq < goertzelFreqMin || freq > goertzelFreqMax || freq > nyquist) continue;
+        const float x  = freqToX(freq);
+        const float db = powerToDb(smoothEnv[i]);
+        const float y  = spectrumY + spectrumHeight * (1.0f - (db - dbMin) / dbRange);
+        if (!smoothStarted) { smoothPath.startNewSubPath(x, y); smoothStarted = true; }
+        else                  smoothPath.lineTo(x, y);
+      }
+      if (smoothStarted && smoothPath.getBounds().getWidth() > 0) {
+        g.setColour(juce::Colour(0xff00ccff).withAlpha(0.6f));  // Cyan
+        g.strokePath(smoothPath, juce::PathStrokeType(1.5f, juce::PathStrokeType::curved,
+                                                      juce::PathStrokeType::rounded));
+      }
+    }
+
+    // Draw detected peaks as red dots
+    if (!cachedGoertzelPeaks.empty()) {
+      g.setColour(juce::Colour(0xffff2222));
+      for (const auto& pk : cachedGoertzelPeaks) {
+        if (pk.freqHz < goertzelFreqMin || pk.freqHz > goertzelFreqMax || pk.freqHz > nyquist) continue;
+        const float x  = freqToX(pk.freqHz);
+        const float db = juce::jlimit(dbMin, dbMax, pk.powerDb);
+        const float y  = spectrumY + spectrumHeight * (1.0f - (db - dbMin) / dbRange);
+        g.fillEllipse(x - 4.0f, y - 4.0f, 8.0f, 8.0f);
+        // Frequency label above dot
+        g.setFont(juce::Font(9.0f));
+        g.drawText(juce::String((int)pk.freqHz) + "Hz",
+                   (int)(x - 20), (int)(y - 15), 40, 11,
+                   juce::Justification::centred);
+      }
+    }
+
     // Draw average power line (dashed, purple)
     if (goertzelStarted) {
       const float avgDb = juce::jlimit(dbMin, dbMax, powerToDb(goertzelAvgP));
@@ -1020,7 +1103,7 @@ void SpectrumDisplayComponent::drawTooltip(juce::Graphics &g) {
   
   // Calculate tooltip position (to the right of mouse, or left if too close to edge)
   const int tooltipWidth = 140; // Increased width for frequency display
-  const int tooltipHeight = hoverGoertzelDb > -90.0f ? 100 : 80; // Increase height for frequency
+  const int tooltipHeight = hoverGoertzelDb > floorDb ? 100 : 80; // Increase height for frequency
   int tooltipX = mousePosition.x + 15;
   int tooltipY = mousePosition.y - tooltipHeight / 2;
   
