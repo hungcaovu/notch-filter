@@ -5,6 +5,26 @@
               companyWebsite="nghero.vn">
   <MAINGROUP id="dJTYj2" name="Notch Filter">
     <GROUP id="{63A59F2B-EC9E-FE4F-A3B7-FC0260ACF565}" name="Source">
+      <FILE id="ULm8Ec" name="EnvelopeGoertzelDetector.cpp" compile="1" resource="0"
+            file="../../howling/EnvelopeGoertzelDetector.cpp"/>
+      <FILE id="GuzwYF" name="IHowlingFrequencyDetector.h" compile="0" resource="0"
+            file="../../howling/IHowlingFrequencyDetector.h"/>
+      <FILE id="CfKHtK" name="HowlingFrequencyDetector_Goertzel.cpp" compile="1"
+            resource="0" file="../../howling/HowlingFrequencyDetector_Goertzel.cpp"/>
+      <FILE id="ahgIZW" name="HowlingFrequencyDetector_Goertzel.h" compile="0"
+            resource="0" file="../../howling/HowlingFrequencyDetector_Goertzel.h"/>
+      <FILE id="IpYYqM" name="GoertzelPowerAnalyzer.h" compile="0" resource="0"
+            file="../../howling/GoertzelPowerAnalyzer.h"/>
+      <FILE id="HW41Ur" name="GoertzelPowerAnalyzer.cpp" compile="1" resource="0"
+            file="../../howling/GoertzelPowerAnalyzer.cpp"/>
+      <FILE id="RLaYG0" name="SpectrumAnalyzer.cpp" compile="1" resource="0"
+            file="Source/SpectrumAnalyzer.cpp"/>
+      <FILE id="N6Vreb" name="SpectrumAnalyzer.h" compile="0" resource="0"
+            file="Source/SpectrumAnalyzer.h"/>
+      <FILE id="yaupHB" name="SpectrumDisplayComponent.cpp" compile="1" resource="0"
+            file="Source/SpectrumDisplayComponent.cpp"/>
+      <FILE id="KktVW6" name="SpectrumDisplayComponent.h" compile="0" resource="0"
+            file="Source/SpectrumDisplayComponent.h"/>
       <FILE id="vwQM0k" name="PluginProcessor.cpp" compile="1" resource="0"
             file="Source/PluginProcessor.cpp"/>
       <FILE id="sh7nR9" name="PluginProcessor.h" compile="0" resource="0"
@@ -12,7 +32,6 @@
       <FILE id="hDrij0" name="PluginEditor.cpp" compile="1" resource="0"
             file="Source/PluginEditor.cpp"/>
       <FILE id="ABjCVa" name="PluginEditor.h" compile="0" resource="0" file="Source/PluginEditor.h"/>
-      <FILE id="NtchBq" name="NotchBiquad.h" compile="0" resource="0" file="Source/NotchBiquad.h"/>
     </GROUP>
   </MAINGROUP>
   <MODULES>
@@ -27,6 +46,7 @@
     <MODULE id="juce_audio_utils" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
     <MODULE id="juce_core" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
     <MODULE id="juce_data_structures" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
+    <MODULE id="juce_dsp" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
     <MODULE id="juce_events" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
     <MODULE id="juce_graphics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
     <MODULE id="juce_gui_basics" showAllCode="1" useLocalCopy="0" useGlobalPath="1"/>
@@ -34,25 +54,27 @@
   </MODULES>
   <JUCEOPTIONS JUCE_STRICT_REFCOUNTEDPOINTER="1" JUCE_VST3_CAN_REPLACE_VST2="0"/>
   <EXPORTFORMATS>
-    <XCODE_MAC targetFolder="Builds/MacOSX">
+    <XCODE_MAC targetFolder="Builds/MacOSX" extraDefs="USE_GPL_FFTW3=1" externalLibraries="fftw3f">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" targetName="NewProject"/>
-        <CONFIGURATION isDebug="0" name="Release" targetName="NewProject"/>
+        <CONFIGURATION isDebug="1" name="Debug" targetName="NewProject" headerPath="../../../&#10;.&#10;/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/third_party/ios/macos-arm64/include"
+                       libraryPath="/Users/jimmy/Working/NgheRo/react-native-nghe-ro-library/cpp/engine/third_party/ios/macos-arm64/lib"/>
+        <CONFIGURATION isDebug="0" name="Release" targetName="NewProject" headerPath="../../../&#10;."/>
       </CONFIGURATIONS>
       <MODULEPATHS>
-        <MODULEPATH id="juce_audio_basics" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_devices" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_formats" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_plugin_client" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_processors" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_processors_headless" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_audio_utils" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_core" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_data_structures" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_events" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_graphics" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_gui_basics" path="../../../../Downloads/JUCE/modules"/>
-        <MODULEPATH id="juce_gui_extra" path="../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_core" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_data_structures" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_events" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_graphics" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_basics" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_gui_extra" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_basics" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_devices" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_formats" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_plugin_client" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_processors_headless" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_audio_utils" path="../../../../../../../Downloads/JUCE/modules"/>
+        <MODULEPATH id="juce_dsp" path="../../../../../../../Downloads/JUCE/modules"/>
       </MODULEPATHS>
     </XCODE_MAC>
   </EXPORTFORMATS>
